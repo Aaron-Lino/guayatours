@@ -1,0 +1,140 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Role {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String
+  createdAt   DateTime @default(now())
+  users       User[]
+}
+
+model User {
+  id            String         @id @default(uuid())
+  email         String         @unique
+  isActive      Boolean        @default(true)
+  roleId        String
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  password      String
+  name          String
+  phone         String
+  profileImage  String?
+  tourHistory   String[]       @default([])
+  oauthAccounts OAuthAccount[]
+  refreshTokens RefreshToken[]
+  role          Role           @relation(fields: [roleId], references: [id])
+}
+
+model OAuthAccount {
+  id             String        @id @default(uuid())
+  provider       OAuthProvider
+  providerUserId String
+  userId         String
+  createdAt      DateTime      @default(now())
+  user           User          @relation(fields: [userId], references: [id])
+
+  @@unique([provider, providerUserId])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id])
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum Language {
+  ES
+  EN
+}
+
+enum OAuthProvider {
+  GOOGLE
+  MICROSOFT
+  APPLE
+}
+
+// =====================
+// TOURS (READ-ONLY APP)
+// =====================
+
+model Tour {
+  id                   String        @id @default(uuid())
+  name                 String
+  description          String
+  imageUrl             String
+  rating               Float         @default(0)
+  reviews              Int           @default(0)
+  estimatedTimeMinutes Int
+  price                Float         @default(0)
+  highlights           String[]      @default([])
+  isActive             Boolean       @default(true)
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+  category             TourCategory
+
+  stops                TourStop[]
+
+  @@index([isActive])
+  @@index([category])
+}
+
+model TourStop {
+  id                   String    @id @default(uuid())
+  tourId               String
+  name                 String
+  description          String
+  latitude             Float
+  longitude            Float
+  estimatedTimeMinutes Int
+  imageUrl             String?
+  attractions          String[]  @default([])
+  type                 StopType  @default(attraction)
+  order                Int
+
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  tour                 Tour      @relation(fields: [tourId], references: [id], onDelete: Cascade)
+
+  @@index([tourId])
+  @@unique([tourId, order]) // orden único dentro de un tour
+}
+
+enum TourCategory {
+  cultural
+  historical
+  natural
+  gastronomic
+  adventure
+  nightlife
+  shopping
+  religious
+}
+
+enum StopType {
+  attraction
+  restaurant
+  viewpoint
+  museum
+  park
+  monument
+  market
+  church
+}
+

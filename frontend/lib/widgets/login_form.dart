@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../constants/app_theme.dart';
+import '../services/auth_service.dart';
+import '../screens/main_screen.dart';
 
 class LoginForm extends StatefulWidget {
   const LoginForm({super.key});
@@ -25,35 +27,33 @@ class _LoginFormState extends State<LoginForm> {
   Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() {
-      _isLoading = true;
-    });
+    setState(() => _isLoading = true);
 
     try {
-      // Cuenta quemada para pruebas
-      if (_emailController.text == 'demo@correo.com' &&
-          _passwordController.text == 'Demo1234') {
-        if (mounted) {
-          Navigator.pushReplacementNamed(context, '/home');
-        }
-      } else {
-        throw Exception('Credenciales incorrectas');
-      }
+      // ✅ Aquí YA NO usamos http.post directo, usamos AuthService
+      final user = await AuthService.login(
+        _emailController.text,
+        _passwordController.text,
+      );
+
+      if (!mounted) return;
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => MainScreen(user: user)),
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error al iniciar sesión: ${e.toString()}'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      if (!mounted) return;
+      print('LOGIN ERROR => $e');
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error al iniciar sesión: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
     } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -69,7 +69,6 @@ class _LoginFormState extends State<LoginForm> {
             children: [
               const SizedBox(height: 20),
 
-              // Título
               const Text(
                 'Bienvenido de nuevo',
                 style: TextStyle(
@@ -90,7 +89,7 @@ class _LoginFormState extends State<LoginForm> {
 
               const SizedBox(height: 32),
 
-              // Campo de email
+              // Campo de email (igual estilo)
               TextFormField(
                 controller: _emailController,
                 keyboardType: TextInputType.emailAddress,
@@ -115,18 +114,13 @@ class _LoginFormState extends State<LoginForm> {
                   if (value == null || value.isEmpty) {
                     return 'Por favor ingresa tu correo electrónico';
                   }
-                  if (!RegExp(
-                    r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$',
-                  ).hasMatch(value)) {
-                    return 'Por favor ingresa un correo válido';
-                  }
                   return null;
                 },
               ),
 
               const SizedBox(height: 16),
 
-              // Campo de contraseña
+              // Campo de contraseña (igual estilo)
               TextFormField(
                 controller: _passwordController,
                 obscureText: !_isPasswordVisible,
@@ -170,7 +164,6 @@ class _LoginFormState extends State<LoginForm> {
 
               const SizedBox(height: 16),
 
-              // Link de olvidé contraseña
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
@@ -189,7 +182,6 @@ class _LoginFormState extends State<LoginForm> {
 
               const SizedBox(height: 24),
 
-              // Botón de login
               SizedBox(
                 height: 60,
                 child: ElevatedButton(
@@ -224,7 +216,6 @@ class _LoginFormState extends State<LoginForm> {
 
               const SizedBox(height: 24),
 
-              // Divider con texto
               Row(
                 children: [
                   Expanded(child: Divider(color: Colors.grey[300])),
@@ -241,7 +232,6 @@ class _LoginFormState extends State<LoginForm> {
 
               const SizedBox(height: 24),
 
-              // Botón de Google (opcional)
               SizedBox(
                 height: 50,
                 child: OutlinedButton.icon(

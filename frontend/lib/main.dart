@@ -17,7 +17,10 @@ class GuayaquilToursApp extends StatelessWidget {
       theme: AppTheme.lightTheme,
       home: const WelcomeScreen(),
       routes: {
-        '/home': (context) => const MainScreen(),
+        '/home': (context) {
+          final user = ModalRoute.of(context)!.settings.arguments as Map;
+          return MainScreen(user: user);
+        },
         '/welcome': (context) => const WelcomeScreen(),
       },
       debugShowCheckedModeBanner: false,

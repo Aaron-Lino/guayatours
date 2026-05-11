@@ -3,6 +3,8 @@
 /// Contiene constantes para los colores primarios, secundarios, de fondo y de texto.
 /// Proporciona un tema claro (`lightTheme`) personalizado para la aplicación,
 /// incluyendo estilos para la barra de navegación, textos y botones elevados.
+library;
+
 import 'package:flutter/material.dart';
 
 class AppTheme {

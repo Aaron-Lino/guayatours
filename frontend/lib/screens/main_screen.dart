@@ -1,44 +1,213 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../constants/app_theme.dart';
 import '../screens/tours_screen.dart';
 import '../screens/ticket_screen.dart';
 import '../screens/profile_screen.dart';
+import '../screens/map_screen.dart'; // ✅ usa tu screen existente
+import '../services/config.dart';
 
 // Pantalla principal con navegación inferior
 class MainScreen extends StatefulWidget {
-  const MainScreen({super.key});
+  final Map user;
+
+  const MainScreen({super.key, required this.user});
 
   @override
   State<MainScreen> createState() => _MainScreenState();
 }
 
 class _MainScreenState extends State<MainScreen> {
-  int _currentIndex = 0; // Índice del tab seleccionado
+  int _currentIndex = 0;
 
-  late final List<Widget> _screens; // Lista de pantallas para cada tab
+  late final List<Widget> _screens;
+
+  // ===== Burbuja draggable =====
+  // Posición actual (en px) relativa al Stack
+  Offset _bubbleOffset = const Offset(0, 0);
+
+  // Para inicializar una sola vez cuando ya conozcamos tamaños
+  bool _bubbleInitialized = false;
+
+  // Tamaño visual de la burbuja
+  static const double _bubbleSize = 58;
 
   @override
   void initState() {
     super.initState();
-    // Inicializa las pantallas de cada tab
     _screens = [
-      const HomeTabScreen(),
+      HomeTabScreen(user: widget.user),
       const ToursScreen(),
       const TicketScreen(),
       const ProfileScreen(),
     ];
   }
 
+  void _openMapSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor:
+          Colors.transparent, // permite esquinas redondeadas lindas
+      builder: (_) {
+        return DraggableScrollableSheet(
+          initialChildSize: 0.60,
+          minChildSize: 0.25,
+          maxChildSize: 0.95,
+          builder: (context, scrollController) {
+            return Container(
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              ),
+              child: Column(
+                children: [
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 42,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: Colors.black12,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
+                  // ✅ Aquí usamos tu MapScreen existente
+                  // Si tu MapScreen requiere parámetros, dímelo y lo ajusto a tu constructor real.
+                  Expanded(
+                    child: SingleChildScrollView(
+                      controller:
+                          scrollController, // ✅ clave para DraggableScrollableSheet
+                      child: SizedBox(
+                        height: MediaQuery.of(context).size.height * 0.92,
+                        child: const MapScreen(embedded: true),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Offset _clampOffset({
+    required Offset desired,
+    required Size screenSize,
+    required EdgeInsets padding,
+  }) {
+    // Reservamos espacio para el bottom bar para que la burbuja no quede “debajo”
+    final bottomBarHeight = kBottomNavigationBarHeight;
+
+    final minX = 8.0;
+    final maxX = screenSize.width - _bubbleSize - 8.0;
+
+    final minY = padding.top + 8.0;
+    final maxY =
+        screenSize.height -
+        bottomBarHeight -
+        padding.bottom -
+        _bubbleSize -
+        8.0;
+
+    final dx = desired.dx.clamp(minX, maxX);
+    final dy = desired.dy.clamp(minY, maxY);
+
+    return Offset(dx.toDouble(), dy.toDouble());
+  }
+
   @override
   Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final padding = mq.padding;
+
     return Scaffold(
-      // Muestra la pantalla correspondiente al tab seleccionado
-      body: _screens[_currentIndex],
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final screenSize = Size(constraints.maxWidth, constraints.maxHeight);
+
+          // Inicializa la burbuja una sola vez cuando ya tenemos medidas
+          if (!_bubbleInitialized) {
+            // Posición inicial: abajo a la derecha (sin tapar bottom bar)
+            final initial = Offset(
+              screenSize.width - _bubbleSize - 16,
+              screenSize.height -
+                  kBottomNavigationBarHeight -
+                  padding.bottom -
+                  _bubbleSize -
+                  16,
+            );
+
+            _bubbleOffset = _clampOffset(
+              desired: initial,
+              screenSize: screenSize,
+              padding: padding,
+            );
+            _bubbleInitialized = true;
+          }
+
+          return Stack(
+            children: [
+              // Contenido normal (tabs)
+              Positioned.fill(child: _screens[_currentIndex]),
+
+              // Burbuja flotante draggable
+              Positioned(
+                left: _bubbleOffset.dx,
+                top: _bubbleOffset.dy,
+                child: GestureDetector(
+                  onTap: _openMapSheet,
+                  onPanUpdate: (details) {
+                    final next = _bubbleOffset + details.delta;
+                    setState(() {
+                      _bubbleOffset = _clampOffset(
+                        desired: next,
+                        screenSize: screenSize,
+                        padding: padding,
+                      );
+                    });
+                  },
+                  child: Material(
+                    elevation: 6,
+                    shape: const CircleBorder(),
+                    color: Colors.transparent,
+                    child: Container(
+                      width: _bubbleSize,
+                      height: _bubbleSize,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppTheme.primaryColor,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.18),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.map,
+                        color: Colors.white,
+                        size: 28,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
       bottomNavigationBar: BottomNavigationBar(
         type: BottomNavigationBarType.fixed,
         currentIndex: _currentIndex,
         onTap: (index) {
-          // Actualiza el tab seleccionado
           setState(() {
             _currentIndex = index;
           });
@@ -53,7 +222,6 @@ class _MainScreenState extends State<MainScreen> {
           fontWeight: FontWeight.normal,
           fontSize: 12,
         ),
-        // Elementos de la barra de navegación inferior
         items: const [
           BottomNavigationBarItem(
             icon: Icon(Icons.home_outlined),
@@ -82,17 +250,94 @@ class _MainScreenState extends State<MainScreen> {
 }
 
 // Pantalla del tab de inicio
-class HomeTabScreen extends StatelessWidget {
-  const HomeTabScreen({super.key});
+class HomeTabScreen extends StatefulWidget {
+  final Map user;
+
+  const HomeTabScreen({super.key, required this.user});
+
+  @override
+  State<HomeTabScreen> createState() => _HomeTabScreenState();
+}
+
+class _HomeTabScreenState extends State<HomeTabScreen> {
+  // ✅ tours: por ahora vacío (placeholder visual se mantiene)
+  final List<Map<String, String>> _tours = [];
+
+  String _userName = '';
+  bool _loadingName = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _initUserName();
+  }
+
+  Future<void> _initUserName() async {
+    // 1) primero intenta con lo que viene por argumento (lo ideal)
+    final nameFromArgs = (widget.user['name'] ?? '').toString().trim();
+    if (nameFromArgs.isNotEmpty) {
+      setState(() {
+        _userName = nameFromArgs;
+        _loadingName = false;
+      });
+      return;
+    }
+
+    // 2) si no hay name, lo pedimos al backend usando token
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('token');
+
+      if (token == null || token.isEmpty) {
+        setState(() {
+          _userName = '';
+          _loadingName = false;
+        });
+        return;
+      }
+
+      final response = await http.get(
+        Uri.parse(Config.updateProfile), // /user/profile
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final nameFromApi = (data['name'] ?? '').toString().trim();
+
+        if (!mounted) return;
+        setState(() {
+          _userName = nameFromApi;
+          _loadingName = false;
+        });
+      } else {
+        if (!mounted) return;
+        setState(() {
+          _userName = '';
+          _loadingName = false;
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _userName = '';
+        _loadingName = false;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final displayName = _userName.isNotEmpty ? _userName : 'Usuario';
+
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        // Título de la app
         title: const Text(
           'Guayaquil Tours',
           style: TextStyle(
@@ -102,7 +347,6 @@ class HomeTabScreen extends StatelessWidget {
           ),
         ),
         actions: [
-          // Botón de notificaciones
           IconButton(
             icon: const Icon(
               Icons.notifications_outlined,
@@ -119,15 +363,16 @@ class HomeTabScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Saludo y mensaje de bienvenida
-            const Text(
-              '¡Hola, Isabella!',
-              style: TextStyle(
+            // ✅ Saludo real (si aún está cargando, igual mantiene el diseño)
+            Text(
+              _loadingName ? '¡Hola!' : '¡Hola, $displayName!',
+              style: const TextStyle(
                 fontSize: 28,
                 fontWeight: FontWeight.bold,
                 color: AppTheme.textPrimary,
               ),
             ),
+
             const SizedBox(height: 8),
             Text(
               'Descubre los mejores lugares de Guayaquil',
@@ -136,7 +381,6 @@ class HomeTabScreen extends StatelessWidget {
 
             const SizedBox(height: 32),
 
-            // Sección de tours populares
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -163,9 +407,19 @@ class HomeTabScreen extends StatelessWidget {
               ],
             ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
 
-            // Grid de tours populares (simulación de diseño)
+            if (_tours.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'No hay tours disponibles',
+                  style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+                ),
+              ),
+
+            const SizedBox(height: 8),
+
             GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
@@ -173,37 +427,20 @@ class HomeTabScreen extends StatelessWidget {
                 crossAxisCount: 2,
                 crossAxisSpacing: 16,
                 mainAxisSpacing: 16,
-                childAspectRatio: 0.8,
+                childAspectRatio: 0.72,
               ),
-              itemCount: 4,
+              itemCount: _tours.isEmpty ? 4 : _tours.length,
               itemBuilder: (context, index) {
-                // Lista de tours populares
-                final tours = [
-                  {
-                    'name': 'Guayaquil Histórico',
-                    'subtitle': 'Explora la historia y cultura de Guayaquil',
-                    'image': 'assets/images/historical_tour.jpg',
-                  },
-                  {
-                    'name': 'Guayaquil de Noche',
-                    'subtitle': 'Descubre la vida nocturna y gastronomía local',
-                    'image': 'assets/images/night_tour.jpg',
-                  },
-                  {
-                    'name': 'Guayaquil Verde',
-                    'subtitle': 'Visita los parques y espacios naturales',
-                    'image': 'assets/images/green_tour.jpg',
-                  },
-                  {
-                    'name': 'Guayaquil Costero',
-                    'subtitle': 'Disfruta de las playas y la costa',
-                    'image': 'assets/images/coastal_tour.jpg',
-                  },
-                ];
+                final bool isPlaceholder = _tours.isEmpty;
 
-                final tour = tours[index];
+                final tour = isPlaceholder
+                    ? {
+                        'name': 'Sin tours',
+                        'subtitle': 'Pronto aparecerán recorridos disponibles',
+                        'image': '',
+                      }
+                    : _tours[index];
 
-                // Tarjeta de cada tour popular
                 return Card(
                   elevation: 2,
                   shape: RoundedRectangleBorder(
@@ -217,7 +454,6 @@ class HomeTabScreen extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Imagen del tour (simulada con icono)
                         Expanded(
                           flex: 3,
                           child: ClipRRect(
@@ -235,7 +471,6 @@ class HomeTabScreen extends StatelessWidget {
                             ),
                           ),
                         ),
-                        // Información del tour
                         Expanded(
                           flex: 2,
                           child: Padding(
@@ -244,7 +479,7 @@ class HomeTabScreen extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  tour['name']!,
+                                  tour['name'] ?? '',
                                   style: const TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
@@ -255,7 +490,7 @@ class HomeTabScreen extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  tour['subtitle']!,
+                                  tour['subtitle'] ?? '',
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: Colors.grey[600],

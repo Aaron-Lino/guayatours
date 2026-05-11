@@ -18,6 +18,7 @@ class _AuthScreenState extends State<AuthScreen>
   // Controlador para el PageView
   final PageController _pageController = PageController();
   // Índice actual de la pestaña/página
+  // ignore: unused_field
   int _currentIndex = 0;
 
   @override

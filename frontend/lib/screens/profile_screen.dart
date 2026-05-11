@@ -1,5 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/app_theme.dart';
+import '../services/config.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -9,38 +13,98 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  // Información del usuario (simulada)
-  final Map<String, dynamic> _userInfo = {
-    'name': 'Isabella Rodriguez',
-    'email': 'isabella.rodriguez@email.com',
-    'phone': '+593 99 123 4567',
-    'memberSince': '2022',
-    'profileImage': null,
-  };
+  Map<String, dynamic>? _userInfo;
+  bool _loading = true;
 
-  final List<Map<String, dynamic>> _tourHistory = [
-    {
-      'id': '1',
-      'name': 'Guayaquil Histórico',
-      'date': '2024-09-15',
-      'status': 'Completado',
-      'rating': 5.0,
-    },
-    {
-      'id': '2',
-      'name': 'Guayaquil de Noche',
-      'date': '2024-09-10',
-      'status': 'Completado',
-      'rating': 4.5,
-    },
-    {
-      'id': '3',
-      'name': 'Guayaquil Verde',
-      'date': '2024-09-05',
-      'status': 'Completado',
-      'rating': 4.8,
-    },
-  ];
+  // Historial dinámico: si backend no manda, queda vacío.
+  List<Map<String, dynamic>> _tourHistory = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    setState(() => _loading = true);
+
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('token');
+
+    if (token == null) {
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No hay token. Inicia sesión nuevamente.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    try {
+      final response = await http.get(
+        Uri.parse(Config.profile),
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+
+      print('PROFILE STATUS => ${response.statusCode}');
+      print('PROFILE BODY => ${response.body}');
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+
+        // memberSince: si viene createdAt → año, si no, vacío
+        final createdAt = data['createdAt']?.toString();
+        final memberSince = (createdAt != null && createdAt.length >= 4)
+            ? createdAt.substring(0, 4)
+            : '';
+
+        // tourHistory: si backend manda un array (ej: tourHistory: ["id1","id2"]) no tenemos detalle aún
+        // Por ahora, lo dejamos vacío salvo que venga ya estructurado.
+        final dynamic th = data['tourHistory'];
+        List<Map<String, dynamic>> tours = [];
+        if (th is List) {
+          // si backend trae objetos completos, lo convertimos
+          tours = th
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+
+        setState(() {
+          _userInfo = {
+            'name': data['name'] ?? '',
+            'email': data['email'] ?? '',
+            'phone': data['phone'] ?? '',
+            'memberSince': memberSince,
+            'profileImage': data['profileImage'],
+          };
+          _tourHistory = tours;
+          _loading = false;
+        });
+      } else {
+        setState(() => _loading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('No se pudo cargar perfil (${response.statusCode})'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } catch (e) {
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error de red: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
 
   void _showLogoutDialog() {
     showDialog(
@@ -72,7 +136,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             ElevatedButton(
               onPressed: () {
-                Navigator.pop(context); // Cerrar el diálogo
+                Navigator.pop(context);
                 _logout();
               },
               style: ElevatedButton.styleFrom(
@@ -93,18 +157,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  void _logout() {
-    // Limpiar cualquier dato de sesión si fuera necesario
-    // Por ejemplo: SharedPreferences, tokens, etc.
+  void _logout() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.clear();
 
-    // Navegar a la pantalla de welcome y limpiar el stack
     Navigator.pushNamedAndRemoveUntil(
       context,
       '/welcome',
       (Route<dynamic> route) => false,
     );
 
-    // Mostrar mensaje de confirmación
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('Sesión cerrada exitosamente'),
@@ -115,6 +177,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_loading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    final name = (_userInfo?['name'] ?? '').toString();
+    final email = (_userInfo?['email'] ?? '').toString();
+    final phone = (_userInfo?['phone'] ?? '').toString();
+    final memberSince = (_userInfo?['memberSince'] ?? '').toString();
+    final profileImage = _userInfo?['profileImage'];
+
     return Scaffold(
       backgroundColor: Colors.grey[50],
       appBar: AppBar(
@@ -147,10 +219,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       CircleAvatar(
                         radius: 50,
                         backgroundColor: AppTheme.primaryColor.withOpacity(0.1),
-                        child: _userInfo['profileImage'] != null
+                        child: profileImage != null
                             ? ClipOval(
                                 child: Image.network(
-                                  _userInfo['profileImage'],
+                                  profileImage.toString(),
                                   width: 100,
                                   height: 100,
                                   fit: BoxFit.cover,
@@ -187,9 +259,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                   const SizedBox(height: 16),
 
-                  // Información del usuario
                   Text(
-                    _userInfo['name'],
+                    name,
                     style: const TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.bold,
@@ -200,7 +271,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const SizedBox(height: 4),
 
                   Text(
-                    'Miembro desde ${_userInfo['memberSince']}',
+                    memberSince.isNotEmpty ? 'Miembro desde $memberSince' : ' ',
                     style: TextStyle(fontSize: 14, color: Colors.grey[600]),
                   ),
                 ],
@@ -229,31 +300,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       color: AppTheme.textPrimary,
                     ),
                   ),
-
                   const SizedBox(height: 16),
 
-                  // Email
                   _InfoRow(
                     icon: Icons.email,
                     label: 'Correo electrónico',
-                    value: _userInfo['email'],
+                    value: email,
                   ),
 
                   const SizedBox(height: 12),
 
-                  // Teléfono
-                  _InfoRow(
-                    icon: Icons.phone,
-                    label: 'Teléfono',
-                    value: _userInfo['phone'],
-                  ),
+                  _InfoRow(icon: Icons.phone, label: 'Teléfono', value: phone),
                 ],
               ),
             ),
 
             const SizedBox(height: 16),
 
-            // Historial de recorridos
+            // Historial de recorridos (si no hay data, mostramos mensaje)
             Container(
               width: double.infinity,
               margin: const EdgeInsets.symmetric(horizontal: 24),
@@ -273,74 +337,77 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       color: AppTheme.textPrimary,
                     ),
                   ),
-
                   const SizedBox(height: 4),
-
                   const Text(
                     'Historial de recorridos',
                     style: TextStyle(fontSize: 14, color: Colors.grey),
                   ),
-
                   const SizedBox(height: 16),
 
-                  ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: _tourHistory.length,
-                    separatorBuilder: (context, index) => const Divider(),
-                    itemBuilder: (context, index) {
-                      final tour = _tourHistory[index];
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primaryColor.withOpacity(0.1),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.location_on,
-                            color: AppTheme.primaryColor,
-                            size: 20,
-                          ),
-                        ),
-                        title: Text(
-                          tour['name'],
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.textPrimary,
-                          ),
-                        ),
-                        subtitle: Text(
-                          tour['date'],
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: Colors.grey[600],
-                          ),
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.star,
-                              size: 16,
-                              color: Colors.orange[700],
+                  if (_tourHistory.isEmpty)
+                    Text(
+                      'Aún no tienes recorridos registrados.',
+                      style: TextStyle(fontSize: 14, color: Colors.grey[600]),
+                    )
+                  else
+                    ListView.separated(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: _tourHistory.length,
+                      separatorBuilder: (context, index) => const Divider(),
+                      itemBuilder: (context, index) {
+                        final tour = _tourHistory[index];
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: AppTheme.primaryColor.withOpacity(0.1),
+                              shape: BoxShape.circle,
                             ),
-                            const SizedBox(width: 4),
-                            Text(
-                              tour['rating'].toString(),
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
+                            child: const Icon(
+                              Icons.location_on,
+                              color: AppTheme.primaryColor,
+                              size: 20,
+                            ),
+                          ),
+                          title: Text(
+                            (tour['name'] ?? '').toString(),
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.textPrimary,
+                            ),
+                          ),
+                          subtitle: Text(
+                            (tour['date'] ?? '').toString(),
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: Colors.grey[600],
+                            ),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.star,
+                                size: 16,
                                 color: Colors.orange[700],
                               ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                              const SizedBox(width: 4),
+                              Text(
+                                (tour['rating'] ?? '').toString(),
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: Colors.orange[700],
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
                 ],
               ),
             ),
@@ -367,7 +434,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       color: AppTheme.textPrimary,
                     ),
                   ),
-
                   const SizedBox(height: 16),
 
                   _SettingsItem(
@@ -375,22 +441,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     title: 'Notificaciones',
                     onTap: () {},
                   ),
-
                   _SettingsItem(
                     icon: Icons.privacy_tip,
                     title: 'Privacidad',
                     onTap: () {},
                   ),
-
                   _SettingsItem(icon: Icons.help, title: 'Ayuda', onTap: () {}),
 
                   _SettingsItem(
                     icon: Icons.logout,
                     title: 'Cerrar sesión',
                     textColor: Colors.red,
-                    onTap: () {
-                      _showLogoutDialog();
-                    },
+                    onTap: _showLogoutDialog,
                   ),
                 ],
               ),
